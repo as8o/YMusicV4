@@ -186,6 +186,7 @@ class PlaybackService : MediaLibraryService() {
             insertMediaItems = { target, index, items -> insertBrowseItems(target, index, items) },
             errorMessage = { error -> errorText?.takeIf { it.first === error }?.second },
             extraInvalidations = errorTextChanged,
+            seekIncrementMs = SEEK_INCREMENT_MS,
         )
         bitmapLoader.delegate = graph.imageLoader?.let {
             ImageLoaderBitmapLoader(
@@ -245,13 +246,13 @@ class PlaybackService : MediaLibraryService() {
         // Media3's legacy bridge suppresses native Previous/Next when a preference occupies their slots.
         val seekButtons = if (state.hasItem) {
             ImmutableList.of(
-                CommandButton.Builder(CommandButton.ICON_SKIP_BACK_10)
-                    .setDisplayName("Rewind 10 seconds")
+                CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
+                    .setDisplayName(getString(androidx.media3.session.R.string.media3_controls_seek_back_description))
                     .setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_BACK)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build(),
-                CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_10)
-                    .setDisplayName("Forward 10 seconds")
+                CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_15)
+                    .setDisplayName(getString(androidx.media3.session.R.string.media3_controls_seek_forward_description))
                     .setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_FORWARD)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build(),
@@ -527,7 +528,7 @@ class PlaybackService : MediaLibraryService() {
                 forward -> maxOf(position, previous.targetMs)
                 else -> minOf(position, previous.targetMs)
             }
-            val target = (base + if (forward) STEERING_SEEK_MS else -STEERING_SEEK_MS)
+            val target = (base + if (forward) SEEK_INCREMENT_MS else -SEEK_INCREMENT_MS)
                 .coerceIn(0L, progress.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
             lastSteeringSeek = SteeringSeek(item, queue.currentIndex, keyCode, target, eventTime)
             player.seekTo(target)
@@ -1103,7 +1104,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private companion object {
-        const val STEERING_SEEK_MS = 15_000L
+        const val SEEK_INCREMENT_MS = 15_000L
         const val STEERING_SEEK_BURST_MS = 500L
         private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
         /** How long an Auto browse call waits for a cold-start graph before failing. */

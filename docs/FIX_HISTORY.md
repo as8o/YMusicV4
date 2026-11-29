@@ -7,7 +7,7 @@ This document tracks the current YM patch set and links to historical *immutable
 | Fix | Purpose | Current upstream-relative branch |
 | --- | --- | --- |
 | Android Auto Queue stability | Disable periodic MediaSession position notifications that can reset scroll position in the car queue; Media3 timeline/queue retains other behavior. | [`fix/aa-queue-scroll`](https://github.com/as8o/YMusicV4/compare/master...fix/aa-queue-scroll) |
-| Android Auto steering and seeking | Short Next/Previous = ±15s, two quick presses = ±30s, and a long press invokes the existing track action. The on-screen ±10s seeks use overflow slots so native Previous/Next remain available. | [`fix/aa-steering-seek`](https://github.com/as8o/YMusicV4/compare/master...fix/aa-steering-seek) |
+| Android Auto steering and seeking | Short Next/Previous and the on-screen seek buttons use ±15s. Two quick steering presses seek ±30s, and a long press invokes the existing track action. The on-screen seek buttons use overflow slots to leave room for native Previous/Next. | [`fix/aa-steering-seek`](https://github.com/as8o/YMusicV4/compare/master...fix/aa-steering-seek) |
 | Android Auto account playlists | Show a full signed-in saved-playlist feed, including playlists owned by others, and allow navigation through continuation pages. The upstream account-library overview only contains preview shelves. | [`fix/aa-account-playlists`](https://github.com/as8o/YMusicV4/compare/master...fix/aa-account-playlists) |
 | Android Auto Home recommendations | Signed-in Home suggestions and Google-client Home-only browse behavior. Retained from the latest test build. The user confirmed the Home feed in For You works on 2026-11-21. Retain its Google-client behavior. Ordinary Discover order follows upstream. | [`fix/aa-home-recommendations`](https://github.com/as8o/YMusicV4/compare/master...fix/aa-home-recommendations) |
 | YM branding/compatibility | Blue launcher, Android display name YM, `io.ymusic.android.ym`, original YM signing credentials, increasing version code; Windows/macOS/Linux packaging from upstream. | [Daily-use delta](https://github.com/as8o/YMusicV4/compare/master...ym/main) |
@@ -53,6 +53,6 @@ All of these were implemented against earlier upstream code; old approaches are 
 - Android all four supported ABIs. Desktop packages are opt-in.
 - Signed APK `apksigner verify` matches checkpoint APK certificate SHA-256 digest.
 - Version code must be strictly greater than the existing YM APKs, including the 4.0.17 Android Auto diagnostic builds.
-- Android Auto playlist context, queue-scroll persistence, short/double/long steering presses, on-screen rewind 10s and next track, pause/resume and headset buttons.
+- Android Auto playlist context, queue-scroll persistence, short/double/long steering presses, on-screen ±15s seeking and track changes, pause/resume and headset buttons.
 - Recent YouTube video publish date/statistics and S25 dialog layout.
 - Actual device validation must be reported separately from CI compilation; CI alone does not prove Toyota RAV4 behavior.
