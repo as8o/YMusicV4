@@ -71,6 +71,7 @@ class Media3PlayerAdapter(
     /** The user-facing message controllers (Android Auto) show for a playback failure; null = the
      *  raw code + message. Re-read on every [extraInvalidations] emission. */
     private val errorMessage: (PlayerError) -> String? = { null },
+    private val seekIncrementMs: Long = 10_000L,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -142,8 +143,8 @@ class Media3PlayerAdapter(
             .setPlaybackParameters(
                 if (player.speed == 1f) PlaybackParameters.DEFAULT else PlaybackParameters(player.speed),
             )
-            .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
-            .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
+            .setSeekBackIncrementMs(seekIncrementMs)
+            .setSeekForwardIncrementMs(seekIncrementMs)
 
         if (error != null) {
             builder.setPlayerError(
@@ -319,7 +320,6 @@ class Media3PlayerAdapter(
 
     private companion object {
         const val TAG = "Media3PlayerAdapter"
-        const val SEEK_INCREMENT_MS = 10_000L
 
         /** Max published timeline items — the floating window around the current item. Media3
          *  survives huge queues (ParceledListSlice chunks the platform parcel), but every
