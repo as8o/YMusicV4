@@ -223,6 +223,14 @@ class PlaybackService : MediaLibraryService() {
     private var errorText: Pair<PlayerError, String>? = null
     private val errorTextChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+    private data class SteeringSeek(
+        val item: PlayableItem,
+        val index: Int,
+        val keyCode: Int,
+        val targetMs: Long,
+        val eventTime: Long,
+    )
+
     private data class ButtonState(val shuffle: Boolean, val loop: LoopMode, val playing: Boolean, val hasItem: Boolean)
 
     private suspend fun customButtons(state: ButtonState): ImmutableList<CommandButton> {
@@ -485,6 +493,32 @@ class PlaybackService : MediaLibraryService() {
         // not raw DOWN/UP/long-press events. Intercept only events actually delivered.
         private var steeringHeld = false
         private var steeringCode = 0
+        private var lastSteeringSeek: SteeringSeek? = null
+
+        private fun seekFromSteering(keyCode: Int, eventTime: Long) {
+            val player = this@PlaybackService.player ?: return
+            val queue = player.queue.value
+            val item = queue.currentItem ?: return
+            val progress = player.progress.value
+            if (!progress.seekable) return
+
+            val forward = keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
+            val previous = lastSteeringSeek?.takeIf {
+                it.item == item && it.index == queue.currentIndex && it.keyCode == keyCode &&
+                    eventTime - it.eventTime in 0L..STEERING_SEEK_BURST_MS
+            }
+            // The engine can report the new position after the next button release.
+            val position = progress.positionMs
+            val base = when {
+                previous == null -> position
+                forward -> maxOf(position, previous.targetMs)
+                else -> minOf(position, previous.targetMs)
+            }
+            val target = (base + if (forward) STEERING_SEEK_MS else -STEERING_SEEK_MS)
+                .coerceIn(0L, progress.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
+            lastSteeringSeek = SteeringSeek(item, queue.currentIndex, keyCode, target, eventTime)
+            player.seekTo(target)
+        }
 
         override fun onMediaButtonEvent(
             session: MediaSession,
@@ -502,6 +536,7 @@ class PlaybackService : MediaLibraryService() {
                             if (!steeringHeld || steeringCode != code) {
                                 steeringHeld = true
                                 steeringCode = code
+                                lastSteeringSeek = null
                                 this@PlaybackService.player?.let {
                                     if (code == KeyEvent.KEYCODE_MEDIA_NEXT) it.skipNext() else it.skipPrev()
                                 }
@@ -510,12 +545,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                     KeyEvent.ACTION_UP -> {
                         if (!steeringHeld || steeringCode != code) {
-                            // Short steering press = 10-second seek, without changing the queue.
-                            val p = this@PlaybackService.player
-                            if (p != null && p.queue.value.currentItem != null) {
-                                val position = p.progress.value.positionMs
-                                p.seekTo((position + if (code == KeyEvent.KEYCODE_MEDIA_NEXT) 10_000L else -10_000L).coerceAtLeast(0L))
-                            }
+                            seekFromSteering(code, keyEvent.eventTime)
                         }
                         steeringHeld = false
                         steeringCode = 0
@@ -997,6 +1027,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private companion object {
+        const val STEERING_SEEK_MS = 15_000L
+        const val STEERING_SEEK_BURST_MS = 500L
         /** How long an Auto browse call waits for a cold-start graph before failing. */
         const val INIT_TIMEOUT_MS = 30_000L
         const val CHANNEL_ID = "io.ymusic.playback"
