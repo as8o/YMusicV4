@@ -228,10 +228,10 @@ class PlaybackService : MediaLibraryService() {
     private var errorText: Pair<PlayerError, String>? = null
     private val errorTextChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    private data class SteeringSeek(
+    private data class ButtonSeek(
         val item: PlayableItem,
         val index: Int,
-        val keyCode: Int,
+        val forward: Boolean,
         val targetMs: Long,
         val eventTime: Long,
     )
@@ -246,14 +246,16 @@ class PlaybackService : MediaLibraryService() {
         // Media3's legacy bridge suppresses native Previous/Next when a preference occupies their slots.
         val seekButtons = if (state.hasItem) {
             ImmutableList.of(
-                CommandButton.Builder(CommandButton.ICON_SKIP_BACK_15)
+                CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setCustomIconResId(androidx.media3.session.R.drawable.media3_icon_skip_back_15)
                     .setDisplayName(getString(androidx.media3.session.R.string.media3_controls_seek_back_description))
-                    .setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_BACK)
+                    .setSessionCommand(COMMAND_REWIND_15)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build(),
-                CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD_15)
+                CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setCustomIconResId(androidx.media3.session.R.drawable.media3_icon_skip_forward_15)
                     .setDisplayName(getString(androidx.media3.session.R.string.media3_controls_seek_forward_description))
-                    .setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_FORWARD)
+                    .setSessionCommand(COMMAND_FORWARD_15)
                     .setSlots(CommandButton.SLOT_OVERFLOW)
                     .build(),
             )
@@ -472,7 +474,9 @@ class PlaybackService : MediaLibraryService() {
                         MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                             .add(COMMAND_SHUFFLE)
                             .add(COMMAND_REPEAT)
-                            .add(COMMAND_CLOSE)
+                            .add(COMMAND_REWIND_15)
+                        .add(COMMAND_FORWARD_15)
+                        .add(COMMAND_CLOSE)
                             .build(),
                     )
                     .build(),
@@ -497,6 +501,8 @@ class PlaybackService : MediaLibraryService() {
                         LoopMode.One -> LoopMode.None
                     },
                 )
+                COMMAND_REWIND_15.customAction -> seekByButton(forward = false, eventTime = SystemClock.uptimeMillis())
+                COMMAND_FORWARD_15.customAction -> seekByButton(forward = true, eventTime = SystemClock.uptimeMillis())
                 COMMAND_CLOSE.customAction -> dismiss()
                 else -> return super.onCustomCommand(session, controller, customCommand, args)
             }
@@ -507,19 +513,18 @@ class PlaybackService : MediaLibraryService() {
         // not raw DOWN/UP/long-press events. Intercept only events actually delivered.
         private var steeringHeld = false
         private var steeringCode = 0
-        private var lastSteeringSeek: SteeringSeek? = null
+        private var lastButtonSeek: ButtonSeek? = null
 
-        private fun seekFromSteering(keyCode: Int, eventTime: Long) {
+        private fun seekByButton(forward: Boolean, eventTime: Long) {
             val player = this@PlaybackService.player ?: return
             val queue = player.queue.value
             val item = queue.currentItem ?: return
             val progress = player.progress.value
             if (!progress.seekable) return
 
-            val forward = keyCode == KeyEvent.KEYCODE_MEDIA_NEXT
-            val previous = lastSteeringSeek?.takeIf {
-                it.item == item && it.index == queue.currentIndex && it.keyCode == keyCode &&
-                    eventTime - it.eventTime in 0L..STEERING_SEEK_BURST_MS
+            val previous = lastButtonSeek?.takeIf {
+                it.item == item && it.index == queue.currentIndex && it.forward == forward &&
+                    eventTime - it.eventTime in 0L..BUTTON_SEEK_BURST_MS
             }
             // The engine can report the new position after the next button release.
             val position = progress.positionMs
@@ -530,7 +535,7 @@ class PlaybackService : MediaLibraryService() {
             }
             val target = (base + if (forward) SEEK_INCREMENT_MS else -SEEK_INCREMENT_MS)
                 .coerceIn(0L, progress.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
-            lastSteeringSeek = SteeringSeek(item, queue.currentIndex, keyCode, target, eventTime)
+            lastButtonSeek = ButtonSeek(item, queue.currentIndex, forward, target, eventTime)
             player.seekTo(target)
         }
 
@@ -550,7 +555,7 @@ class PlaybackService : MediaLibraryService() {
                             if (!steeringHeld || steeringCode != code) {
                                 steeringHeld = true
                                 steeringCode = code
-                                lastSteeringSeek = null
+                                lastButtonSeek = null
                                 this@PlaybackService.player?.let {
                                     if (code == KeyEvent.KEYCODE_MEDIA_NEXT) it.skipNext() else it.skipPrev()
                                 }
@@ -559,7 +564,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                     KeyEvent.ACTION_UP -> {
                         if (!steeringHeld || steeringCode != code) {
-                            seekFromSteering(code, keyEvent.eventTime)
+                            seekByButton(forward = code == KeyEvent.KEYCODE_MEDIA_NEXT, eventTime = keyEvent.eventTime)
                         }
                         steeringHeld = false
                         steeringCode = 0
@@ -1105,7 +1110,7 @@ class PlaybackService : MediaLibraryService() {
 
     private companion object {
         const val SEEK_INCREMENT_MS = 15_000L
-        const val STEERING_SEEK_BURST_MS = 500L
+        const val BUTTON_SEEK_BURST_MS = 500L
         private const val GOOGLE_APP_PACKAGE = "com.google.android.googlequicksearchbox"
         /** How long an Auto browse call waits for a cold-start graph before failing. */
         const val INIT_TIMEOUT_MS = 30_000L
@@ -1114,6 +1119,8 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_DISMISS = "io.ymusic.android.playback.DISMISS"
         val COMMAND_SHUFFLE = SessionCommand("io.ymusic.android.playback.SHUFFLE", Bundle.EMPTY)
         val COMMAND_REPEAT = SessionCommand("io.ymusic.android.playback.REPEAT", Bundle.EMPTY)
+        val COMMAND_REWIND_15 = SessionCommand("io.ymusic.android.playback.REWIND_15", Bundle.EMPTY)
+        val COMMAND_FORWARD_15 = SessionCommand("io.ymusic.android.playback.FORWARD_15", Bundle.EMPTY)
         val COMMAND_CLOSE = SessionCommand("io.ymusic.android.playback.CLOSE", Bundle.EMPTY)
         const val DISMISS_REQUEST_CODE = 100
         const val LOCK_RELEASE_GRACE_MS = 60_000L
